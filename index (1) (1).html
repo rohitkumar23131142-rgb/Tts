@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hindi Voice Studio</title>
+<style>
+:root{--bg:#f4f3f7;--surface:#fff;--fg:#1b1a24;--muted:#6a6878;--line:#dcdae6;--accent:#d6336c;--accent-fg:#fff;--ok:#1f8a4c;--err:#c92a2a}
+@media (prefers-color-scheme:dark){:root{--bg:#13121a;--surface:#1d1c27;--fg:#efedf7;--muted:#9b98ad;--line:#33313f;--accent:#ff5c93;--accent-fg:#1b0b13;--ok:#4cd08a;--err:#ff8787;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Noto Sans Devanagari",sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:28px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:16px 0 6px}
+textarea,select{width:100%;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit}
+textarea{min-height:240px;font-size:17px;line-height:1.6;resize:vertical}
+.meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px}
+button{width:100%;margin-top:16px;border:0;border-radius:12px;padding:15px;font:inherit;font-size:18px;font-weight:700;background:var(--accent);color:var(--accent-fg);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.sec{background:var(--surface);color:var(--fg);border:1px solid var(--line);font-weight:600;font-size:16px}
+.prog{height:4px;background:var(--line);border-radius:2px;margin-top:14px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+#status{margin-top:10px;font-size:14px;color:var(--muted);min-height:22px}
+#status.ok{color:var(--ok)} #status.err{color:var(--err)}
+audio{width:100%;margin-top:16px}
+a.dl{display:block;text-align:center;margin-top:10px;padding:13px;border:1px solid var(--accent);border-radius:12px;color:var(--accent);font-weight:700;text-decoration:none}
+.note{margin-top:22px;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hindi Voice Studio</h1>
+  <p class="sub">अनलिमिटेड टेक्स्ट टू स्पीच। सब कुछ आपके फोन में चलता है, कोई सर्वर या API नहीं।</p>
+
+  <label for="text">स्क्रिप्ट</label>
+  <textarea id="text" spellcheck="false">नमस्ते दोस्तों! आज की कहानी एक ऐसे लड़के की है, जिसे सब कमज़ोर समझते थे। लेकिन उसने हार नहीं मानी। हर रोज़ वह पहले से ज़्यादा मेहनत करता रहा, और एक दिन पूरी दुनिया ने उसका नाम सुना।</textarea>
+  <div class="meta"><span id="cnt">0 अक्षर</span></div>
+
+  <label for="voice">आवाज़</label>
+  <select id="voice"><option value="hi_IN-pratham-medium">Pratham (पुरुष)</option><option value="hi_IN-priyamvada-medium">Priyamvada (महिला)</option><option value="hi_IN-rohan-medium">Rohan (पुरुष)</option></select>
+
+  <button id="go">🎙️ आवाज़ बनाओ</button>
+  <div class="prog"><i id="pbar"></i></div>
+  <div id="status" role="status"></div>
+  <audio id="player" controls hidden></audio>
+  <a id="dl" class="dl" hidden download="voice.wav">⬇️ ऑडियो डाउनलोड करें (WAV)</a>
+
+  <p class="note">पहली बार आवाज़ बनाते समय करीब 60 MB का आवाज़ वाला मॉडल डाउनलोड होता है, इसलिए वाई-फ़ाई पर आज़माएँ। उसके बाद वह फोन में सेव रहता है और जल्दी बनता है। लंबी स्क्रिप्ट में समय लगता है, पेज को खुला रखें।</p>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+let tts = null;
+// Library ki voice-repo me Hindi nahi hai, isliye Hindi ki requests asli Piper repo par bhejte hain
+const _fetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  try{
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if(url.includes('diffusionstudio/piper-voices') && /\/hi\/hi_IN\//.test(url)){
+      const fixed = url.replace('diffusionstudio/piper-voices', 'rhasspy/piper-voices');
+      return _fetch(typeof input === 'string' ? fixed : new Request(fixed, input), init);
+    }
+  }catch(e){ console.warn(e); }
+  return _fetch(input, init);
+};
+
+
+
+const _unused = [
+  ['hi_IN-pratham-medium','Pratham (पुरुष)'],
+  ['hi_IN-priyamvada-medium','Priyamvada (महिला)']
+];
+async function loadLib(){
+  if(tts) return tts;
+  tts = await import('https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.4/+esm');
+  return tts;
+}
+
+function updateCount(){ $('cnt').textContent = $('text').value.length + ' अक्षर'; }
+$('text').addEventListener('input', updateCount); updateCount();
+
+function chunks(t){
+  const parts = t.replace(/\r/g,'').split(/(?<=[।.!?\n])/);
+  const out = []; let cur = '';
+  for(let p of parts){
+    p = p.trim(); if(!p) continue;
+    if((cur + ' ' + p).length > 200 && cur){ out.push(cur); cur = ''; }
+    while(p.length > 200){ let cut = p.lastIndexOf(' ', 200); if(cut < 40) cut = 200; out.push(p.slice(0, cut)); p = p.slice(cut).trim(); }
+    cur = (cur ? cur + ' ' : '') + p;
+  }
+  if(cur) out.push(cur);
+  return out;
+}
+
+// WAV blobs ko ek me jodta hai (PCM16, same format)
+async function mergeWav(blobs){
+  const bufs = await Promise.all(blobs.map(b => b.arrayBuffer()));
+  const datas = []; let fmt = null;
+  for(const buf of bufs){
+    const v = new DataView(buf); let pos = 12;
+    while(pos + 8 <= buf.byteLength){
+      const id = String.fromCharCode(v.getUint8(pos), v.getUint8(pos+1), v.getUint8(pos+2), v.getUint8(pos+3));
+      const size = v.getUint32(pos+4, true);
+      if(id === 'fmt ' && !fmt) fmt = buf.slice(pos+8, pos+8+size);
+      if(id === 'data'){ datas.push(new Uint8Array(buf, pos+8, Math.min(size, buf.byteLength-pos-8))); break; }
+      pos += 8 + size + (size & 1);
+    }
+  }
+  const total = datas.reduce((a, d) => a + d.length, 0);
+  const fmtLen = fmt.byteLength;
+  const out = new ArrayBuffer(12 + 8 + fmtLen + 8 + total);
+  const v = new DataView(out); const u8 = new Uint8Array(out);
+  const w = (o, s) => { for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4, out.byteLength - 8, true); w(8,'WAVE');
+  w(12,'fmt '); v.setUint32(16, fmtLen, true); u8.set(new Uint8Array(fmt), 20);
+  let o = 20 + fmtLen; w(o,'data'); v.setUint32(o+4, total, true); o += 8;
+  for(const d of datas){ u8.set(d, o); o += d.length; }
+  return new Blob([out], {type:'audio/wav'});
+}
+
+function status(msg, cls=''){ $('status').textContent = msg; $('status').className = cls; }
+
+$('go').addEventListener('click', async () => {
+  const text = $('text').value.trim();
+  if(!text){ status('पहले टेक्स्ट लिखें।', 'err'); return; }
+  $('go').disabled = true; $('player').hidden = true; $('dl').hidden = true; $('pbar').style.width = '0';
+  try{
+    status('लाइब्रेरी लोड हो रही है...');
+    const lib = await loadLib();
+    const parts = chunks(text); const blobs = [];
+    const order = [$('voice').value].concat(Array.from($('voice').options).map(o => o.value)).filter((v,i,a) => a.indexOf(v) === i);
+    let voiceId = order[0];
+    for(let i = 0; i < parts.length; i++){
+      status('बन रहा है: भाग ' + (i+1) + ' / ' + parts.length + (i === 0 ? ' (पहली बार मॉडल डाउनलोड होगा)' : ''));
+      let blob = null, lastErr = null;
+      for(const vid of (i === 0 ? order : [voiceId])){
+        try{ blob = await lib.predict({ text: parts[i], voiceId: vid }); voiceId = vid; break; }
+        catch(err){ lastErr = err; console.warn('voice failed', vid, err); }
+      }
+      if(!blob) throw lastErr || new Error('आवाज़ नहीं बन पाई');
+      if(voiceId !== $('voice').value) $('voice').value = voiceId;
+      blobs.push(blob);
+      $('pbar').style.width = Math.round((i+1) / parts.length * 100) + '%';
+    }
+    const wav = blobs.length === 1 ? blobs[0] : await mergeWav(blobs);
+    const url = URL.createObjectURL(wav);
+    $('player').src = url; $('player').hidden = false;
+    $('dl').href = url; $('dl').hidden = false;
+    status('तैयार ✅', 'ok');
+  }catch(e){
+    console.error(e);
+    status('Error: ' + (e && e.message ? e.message : e), 'err');
+  }
+  $('go').disabled = false;
+});
+</script>
+</body>
+</html>
